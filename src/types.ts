@@ -18,6 +18,15 @@ export interface KadimaCardOptions {
   webhookSecret: string
   /** "auth" = authorize then capture later; "sale" = auth + capture together. */
   captureMethod?: "auth" | "sale"
+  /**
+   * Enable the card CustomerVault (saved cards / account holders). Requires the
+   * merchant's Kadima token to be provisioned for `/api/customer-vault` and a
+   * `dbaId`. Default false: Medusa's account-holder step is satisfied with a
+   * synthetic holder and NO vault calls are made, so Hosted Fields card checkout
+   * works on tokens that only have ACH/gateway access. Flip to true once Kadima
+   * provisions the card vault for this merchant.
+   */
+  enableVault?: boolean
   /** Use the sandbox gateway host. */
   sandbox?: boolean
 }

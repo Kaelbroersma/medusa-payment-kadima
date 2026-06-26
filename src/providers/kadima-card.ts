@@ -71,7 +71,12 @@ class KadimaCardProviderService extends AbstractPaymentProvider<KadimaCardOption
     const domain = (input.data?.domain as string) ?? ""
     const hf = await this.client.createHostedFieldsToken({
       domain,
-      saveCard: input.context?.account_holder ? "optional" : "disabled",
+      // Only offer "save card" when the vault is actually enabled; otherwise the
+      // synthetic account_holder would wrongly flip this on.
+      saveCard:
+        this.options_.enableVault && input.context?.account_holder
+          ? "optional"
+          : "disabled",
     })
     const hfHost = this.options_.sandbox
       ? DASHBOARD_HOSTS.sandbox
@@ -181,6 +186,12 @@ class KadimaCardProviderService extends AbstractPaymentProvider<KadimaCardOption
     input: CreateAccountHolderInput
   ): Promise<CreateAccountHolderOutput> {
     const c = input.context.customer
+    // Vault disabled (default): Medusa runs this step for any cart with a
+    // customer_id (incl. guests who entered an email), so we must succeed
+    // without touching the card vault. Return a synthetic holder; no saved cards.
+    if (!this.options_.enableVault) {
+      return { id: `kadima_novault_${c.id}`, data: { novault: true } }
+    }
     const customer = await this.vault.createCustomer({
       firstName: c.first_name ?? undefined,
       lastName: c.last_name ?? undefined,
@@ -195,6 +206,8 @@ class KadimaCardProviderService extends AbstractPaymentProvider<KadimaCardOption
   async deleteAccountHolder(
     input: DeleteAccountHolderInput
   ): Promise<DeleteAccountHolderOutput> {
+    // No real vault customer exists when the vault is disabled (synthetic id).
+    if (!this.options_.enableVault) return {}
     const id = input.context.account_holder?.data?.id as string | undefined
     if (id) await this.vault.deleteCustomer(id)
     return {}
@@ -203,6 +216,7 @@ class KadimaCardProviderService extends AbstractPaymentProvider<KadimaCardOption
   async listPaymentMethods(
     input: ListPaymentMethodsInput
   ): Promise<ListPaymentMethodsOutput> {
+    if (!this.options_.enableVault) return []
     const customerId = input.context?.account_holder?.data?.id as string | undefined
     if (!customerId) return []
     const { items } = await this.vault.listCards(customerId)
@@ -227,6 +241,9 @@ class KadimaCardProviderService extends AbstractPaymentProvider<KadimaCardOption
 
     if (data.token && !data.number) {
       return { id: data.token as string, data }
+    }
+    if (!this.options_.enableVault) {
+      throw new Error("savePaymentMethod requires enableVault (card CustomerVault)")
     }
     if (!customerId) {
       throw new Error("savePaymentMethod requires an account holder (vault customer)")
